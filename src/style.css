@@ -207,3 +207,63 @@ header,.rail,.badge,#mode-label,.dock>.rule,#reveal {display:none!important}
  #full{left:calc(var(--edge) + 118px)}#xr{left:calc(var(--edge) + 165px)}
  body:has(#video:not([hidden])) :is(#xr,#full,.dock){bottom:calc(64px + env(safe-area-inset-bottom))}
 }
+
+
+/* Cinema. Fullscreen is quiet until the viewer explicitly taps once. */
+#xr,#full,#menu{z-index:2}
+#xr #vr{padding:7px 10px;display:flex;gap:7px;min-height:40px;font-size:13px;font-weight:800}
+#xr #vr svg{width:22px;height:22px}
+#panel-vr{top:auto;bottom:80px;left:var(--edge)}
+#mobileTools{display:flex;align-items:center;gap:10px}
+#mobileTools:not(:empty){border-bottom:var(--rim);padding-bottom:10px;margin-bottom:12px}
+#mobileTools button{width:auto;min-width:50px;justify-content:center}
+.clean #ui-overlay{display:none!important}
+.clean #dome-canvas{cursor:none}
+.immersive:not(.clean) #full{background:#121c2fed;border-color:#98b1cb66}
+body.stereo :is(.dock,.fov,#menu,#grid-labels){display:none!important}
+#panel-menu .heading{background:#101825}
+@media (max-width:850px),(pointer:coarse){
+ #ui-overlay{
+   --L:max(12px,env(safe-area-inset-left));--R:max(12px,env(safe-area-inset-right));
+   --T:max(10px,env(safe-area-inset-top));--B:max(12px,env(safe-area-inset-bottom))
+ }
+ #menu,#xr:not([hidden]),body:has(#video:not([hidden])) #xr:not([hidden]),#full,body:has(#video:not([hidden])) #full{
+   top:var(--T);bottom:auto;left:auto;right:var(--R);height:44px;background:#070c16bd
+ }
+ #menu{left:var(--L);right:auto;min-width:44px}
+ #xr:not([hidden]),body:has(#video:not([hidden])) #xr:not([hidden]){right:calc(var(--R) + 52px)}
+ #full{min-width:44px}
+ #xr #vr{min-height:42px}
+ .fov{display:none!important}
+ .dock,body:has(#video:not([hidden])) .dock{
+   position:fixed;top:var(--T);left:calc(var(--L) + 52px);height:44px;padding:0;width:auto;
+   max-width:calc(100vw - var(--L) - var(--R) - 190px);bottom:auto
+ }
+ #places{display:none}
+ #placeName{height:42px;font-size:13px;gap:6px;padding:0 12px;background:none}
+ #placeName span{max-width:120px}
+ #placeName svg{display:block}
+ #lower{left:var(--L);right:var(--R);width:auto;bottom:var(--B);transform:none}
+ #video{
+   width:min(660px,100%);min-width:0;display:flex;flex-flow:row nowrap;justify-content:center;
+   padding:3px 7px;gap:5px;border-radius:15px;background:#091322dc;backdrop-filter:blur(16px)
+ }
+ #video #seek{order:initial;min-width:32px;height:34px;flex:1}
+ #video button:has(>svg:only-child){min-width:42px;height:42px}
+ #video #clock{font-size:11px;min-width:0;letter-spacing:-.25px}
+ #video #play{min-width:39px;height:37px;min-height:37px}
+ #panel-vr{bottom:0;top:auto;left:0}
+ .panelOpen #ui-overlay :is(#xr,#full,.dock,#video){display:none}
+ .panelOpen #ui-overlay .pane{padding-left:calc(10px + var(--L));padding-right:calc(10px + var(--R));width:min(470px,100%)}
+ .panelOpen #menu{z-index:1}
+ #notice{bottom:calc(var(--B) + 70px)}
+}
+@media(max-width:370px){
+ #video{gap:1px}
+ #video #clock{font-size:10px}
+ #video button:has(>svg:only-child){min-width:36px}
+ #placeName span{max-width:72px}
+}
+
+
+@media (min-width:851px) and (pointer:fine){.mobile-zoom{display:none}}

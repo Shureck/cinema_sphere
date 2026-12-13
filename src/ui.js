@@ -1,3 +1,4 @@
+import {fullscreen} from './immersive.js'
 import {createElement, ArrowUpFromLine, ChevronDown, Image, Grid2X2, Link2, Share2, Aperture, Orbit, PanelsTopLeft, Box, Settings2, SlidersHorizontal, Camera, Columns2, Armchair, Focus, Sun, ArrowUp, ArrowDown, Crosshair, EyeOff, Eye, Maximize, Download, Glasses, HelpCircle, X, Menu, Pause, Play, Volume2, VolumeX, StepBack, StepForward, Repeat, Grid3X3, Film, Smartphone, Check, Monitor, RotateCcw, PanelRight, FileImage, Radius, MousePointer2, Plus, Scan, FolderOpen, Layers, Circle, Move3d, Info, Save, CircleDot} from 'lucide'
 import { VIEWS, MODES, chairs } from './geometry.js'
 const art={ArrowUpFromLine,ChevronDown,Image,Grid2X2,Link2,Share2,Aperture,Orbit,PanelsTopLeft,Box,Settings2,SlidersHorizontal,Camera,Columns2,Armchair,Focus,Sun,ArrowUp,ArrowDown,Crosshair,EyeOff,Eye,Maximize,Download,Glasses,HelpCircle,X,Menu,Pause,Play,Volume2,VolumeX,StepBack,StepForward,Repeat,Grid3X3,Film,Smartphone,Check,Monitor,RotateCcw,PanelRight,FileImage,Radius,MousePointer2,Plus,Scan,FolderOpen,Layers,Circle,Move3d,Info,Save,CircleDot}
@@ -30,7 +31,7 @@ export function shell(page,cfg){
     <nav>${links}</nav>
     <div class="end">
       ${btn('install','Download','Установить приложение',false)}
-      <span id="xr"></span>
+      <span id="xr">${page==='index'?btn('vr','Glasses','VR'):''}</span>
       ${btn('help','HelpCircle','Справка',false)}
       ${btn('menu','Menu','Разделы',false)}
       ${page==='index'?`<div class="split">${btn('open','FolderOpen','Открыть файл') }${btn('files','ChevronDown','Источники',false)}</div>`:btn('tool','Settings2',page==='converter'?'Панорама':'Комната',true,'primary')}
@@ -45,6 +46,10 @@ export function shell(page,cfg){
     ${btn('compare','Columns2','Сравнение мест',false)}
     ${btn('capture','Camera','Снимок PNG',false)}
   </div>
+  ${pane('vr','Открыть в VR',`<p id="xrStatus"></p>${btn('webxr','Glasses','Войти в шлеме WebXR',true,'primary')}
+    <h3>Два изображения</h3><p>Для очков с телефоном поверните экран горизонтально. Стереопара использует две виртуальные камеры без коррекции линз.</p>
+    ${btn('pair','Columns2','Стереопара')}${btn('gyro','Move3d','Стереопара с гироскопом')}
+    <p>Коснитесь экрана, чтобы увидеть выход из VR. На ПК можно нажать Esc.</p>`)}
   <div id="grid-labels" hidden>${VIEWS.slice(0,5).map(v=>`<span>${v.label}</span>`).join('')}<span>Исходный круг</span></div>
   <div id="lower">
     <div class="dock glass">
@@ -79,10 +84,10 @@ export function shell(page,cfg){
     <h3>Примеры</h3>${btn('demo','Orbit','Орбита')}${btn('photo','Image','Тестовое фото')}${btn('testGrid','Grid2X2','Тестовая сетка')}
     <h3>Общий доступ</h3><button id="publish">Опубликовать</button><p>Загрузка в хранилище выполняется только по кнопке публикации.</p>`)}
   ${pane('tool',page==='converter'?'Панорама 360°':'Перспектива','<div id="toolControls"></div>')}
-  ${pane('loop','Повтор фрагмента',`<div id="interval"></div>${btn('a','StepBack','Начало здесь')}${btn('b','StepForward','Конец здесь')}${toggle('loopActive','Повторять отрезок')}${btn('clearAB','RotateCcw','Весь ролик')}
+  ${pane('loop','Повтор фрагмента',`<div id="mobileTools"></div><div id="interval"></div>${btn('a','StepBack','Начало здесь')}${btn('b','StepForward','Конец здесь')}${toggle('loopActive','Повторять отрезок')}${btn('clearAB','RotateCcw','Весь ролик')}
     <label class="tick">Кадров в секунду<select id="fps"><option value="0">Авто</option>${[23.976,24,25,29.97,30,50,59.94,60].map(f=>`<option>${f}</option>`).join('')}</select></label><p id="fpsInfo"></p>`)}
   ${pane('help','Cinema Sphere',`<p>Перетаскивайте мышью или пальцем для обзора. Колесо и щипок меняют угол. Вертикальный регулятор FOV справа меняет угол обзора.</p>
-    <p>Пробел — пауза. Стрелки — 5 секунд. Запятая и точка — по кадру. F — полный экран. H — скрыть панели. Касание или Esc вернёт их.</p>
+    <p>Пробел — пауза. Стрелки — 5 секунд. Запятая и точка — по кадру. F — полный экран. H — скрыть панели. В полном экране коснитесь изображения для временного возврата кнопок. Esc завершает просмотр.</p>
     <h3>Конференц-зал РТУ МИРЭА</h3><p>Радиус полотна 15,83 м, наклон 5°. Расстановка кресел приблизительна. В режиме «Весь круг» файл 180° целиком занимает полотно. Центр проекции находится под полом, поэтому интерьер там скрыт.</p>
     <p>Загрузите квадратный domemaster или откройте «360° → Dome» для панорамы. Для роликов 5120 × 5120 требуется поддержка декодирования устройством.</p>`)}
   ${pane('install','Установка на телефон',`<p id="offlineStatus">Проверяем готовность…</p>
@@ -96,6 +101,18 @@ export function shell(page,cfg){
   <button id="reveal" aria-label="Вернуть интерфейс" hidden>${icon('Eye')}</button>`
  // Keep the entire work area clear. Move controls, preserving unique IDs and bindings.
  const menu=$('panel-menu')
+ if(page!=='index')$('xr').hidden=true
+ const small=matchMedia('(max-width: 850px), (pointer:coarse)')
+ function arrange(){
+  const mobile=small.matches
+  const parent=mobile?$('mobileTools'):$('video')
+  for(const id of ['prev','next'])parent.insertBefore($(id),mobile?null:$('clock'))
+  parent.insertBefore($('speed'),mobile?null:$('loop'))
+  $('loop').title=mobile?'Скорость, кадры и повтор':'Повтор фрагмента'
+  $('loop').innerHTML=icon(mobile?'SlidersHorizontal':'Repeat')
+ }
+ arrange();small.addEventListener('change',arrange)
+
  const line=(id,t)=>{
    const b=$(id)
    if(!b)return
@@ -134,6 +151,13 @@ export function shell(page,cfg){
  $('ui-overlay').append($('full'),$('xr'),document.querySelector('.fov'))
  $('ui-overlay').append($('menu'))
  document.querySelector('header').remove()
+ const zoom=document.createElement('label')
+ zoom.className='scale mobile-zoom'
+ zoom.innerHTML='<span>Угол обзора</span><output id="phoneDeg"></output><input type="range" min="30" max="120" id="phoneFov">'
+ $('panel-places').append(zoom)
+ $('phoneFov').oninput=e=>{$('fov').value=e.target.value;$('fov').dispatchEvent(new Event('input',{bubbles:true}))}
+ $('vr')?.setAttribute('aria-label','Открыть в VR')
+ if($('vr'))$('vr').title='Открыть в VR'
  // Installation/help actions still use the same pane handlers.
  for(const id of ['help','install']){const trigger=document.createElement('button');trigger.hidden=true;trigger.id=id;menu.append(trigger)}
  $('panel-places').insertAdjacentHTML('beforeend','<button id="centerSeat">В центр</button>')
@@ -153,32 +177,7 @@ export function shell(page,cfg){
  $('mInstall').onclick=()=>panel('install')
  $('mHelp').onclick=()=>panel('help')
  $('placeName').onclick=()=>panel('places')
- $('dome-canvas').addEventListener('pointerdown',()=>panel(null))
- function hide(){
-   panel(null)
-   const hidden=document.body.classList.toggle('clean')
-   $('reveal').hidden=!hidden
- }
- $('hide').onclick=$('reveal').onclick=hide
- $('dome-canvas').addEventListener('click',()=>{if(!$('reveal').hidden)hide()})
- $('full').onclick=async()=>{
-    if(document.fullscreenElement)await document.exitFullscreen()
-    else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen().catch(hide)
-    else hide()
- }
- document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){panel(null);if(!$('reveal').hidden)hide()}
-    if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return
-    if(e.code==='KeyF')$('full').click()
-    if(e.code==='KeyH')hide()
- })
- let timer
- function show(){
-    document.body.classList.remove('idle')
-    clearTimeout(timer)
-    timer=setTimeout(()=>{if(!current&&!$('video').hidden&&$('play').getAttribute('data-playing')==='1')document.body.classList.add('idle')},2600)
- }
- for(const evt of ['pointermove','pointerdown','keydown','wheel','touchstart','cinema-play'])document.addEventListener(evt,show,{passive:true})
+ fullscreen(panel,()=>!!current)
  return panel
 }
 

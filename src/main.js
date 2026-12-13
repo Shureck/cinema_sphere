@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { VRButton } from 'three/addons/webxr/VRButton.js'
+import {immersiveViewer} from './immersive.js'
 import '@fontsource-variable/manrope'
 import './style.css'
 import {createDome} from './dome.js'
@@ -35,10 +35,11 @@ eyeRig.add(camera)
 const dome=createDome(scene,page==='converter')
 const room=createRoom(scene)
 let quality,auto=matchMedia('(pointer:coarse)').matches?'medium':'high',compare=false,dirty=true,previous=0
-let media,bar,toolUpdate,loader,orbit=false
+let media,bar,toolUpdate,loader,vr,orbit=false
 function changed(){dirty=true}
 const ctrl=cameraControl(camera,canvas,cfg,refreshFov)
 function refreshFov(){
+ $('phoneFov').value=cfg.fov;$('phoneDeg').textContent=Math.round(cfg.fov)+'°'
  $('fov').value=cfg.fov;$('degrees').textContent=Math.round(cfg.fov)+'°';store('viewer',cfg);changed()
 }
 function resize(){
@@ -125,14 +126,11 @@ if(page==='index'){
   const src=new URLSearchParams(location.search).get('media')
   $('filename').textContent='Разметка 180°'
   if(src)media.loadMediaFromURL(src)
-  const vr=VRButton.createButton(renderer)
-  vr.title='Войти в VR';vr.setAttribute('aria-label','Виртуальная реальность')
-  $('xr').append(vr)
-  $('xr').hidden=true
-  const hint=document.createElement('p')
-  hint.textContent='VR доступен при подключении совместимого шлема через WebXR и доверенный HTTPS или localhost.'
-  $('panel-help').append(hint)
-  navigator.xr?.isSessionSupported('immersive-vr').then(ok=>$('xr').hidden=!ok).catch(()=>{})
+  vr=immersiveViewer(renderer,scene,camera,ctrl,cfg,panel,()=>{
+    compare=false;stopOrbit();panel(null)
+    if(cfg.mode==='raw')cfg.mode='fit'
+    apply();ctrl.update(1)
+  })
   renderer.xr.addEventListener('sessionstart',()=>{
     eyeRig.position.fromArray(eyeAt(cfg.view,cfg.eye))
     eyeRig.rotation.y=cfg.view==='stage'?0:Math.PI
@@ -176,6 +174,7 @@ document.addEventListener('drop',e=>{
 function render(){
  toolUpdate?.()
  const w=canvas.clientWidth,h=canvas.clientHeight
+ if(vr?.active){room.group.visible=cfg.view!=='optic';vr.draw(w,h);return}
  if(compare){
     const cols=w>h?3:2,rows=6/cols
     $('grid-labels').style.gridTemplateColumns='repeat('+cols+',1fr)'
@@ -245,3 +244,5 @@ renderer.setAnimationLoop(time=>{
 })
 T.DefaultLoadingManager.onLoad=changed
 document.addEventListener('keydown',changed)
+document.addEventListener('viewer-dirty',changed)
+document.addEventListener('fullscreenchange',()=>{resize();changed()})
