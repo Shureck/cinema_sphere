@@ -255,7 +255,7 @@ export function createPerspectiveRoom(scene, {
 
     [...floorEdges, ...ceilEdges, ...backEdges, ...frontEdges, ...leftEdges, ...rightEdges].forEach((e) => {
       e.geometry.dispose();
-      group.remove(e);
+      group.remove(e); e.material.dispose();
     });
     const corners = [
       [new THREE.Vector3(-hw, 0, -hd), new THREE.Vector3(hw, 0, -hd), new THREE.Vector3(hw, 0, hd), new THREE.Vector3(-hw, 0, hd)],

@@ -1,22 +1,16 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>360° → Domemaster Converter</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="src/style.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://unpkg.com/three@0.172.0/build/three.module.js"
-    }
-  }
-  </script>
-</head>
-<body>
-  <canvas id="dome-canvas"></canvas>
-  <div id="ui-overlay"></div>
-  <script type="module" src="src/converter-main.js"></script>
-</body>
-</html>
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090e18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cinema Sphere">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="icon" href="./symbol.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<title>360° → Dome · Cinema Sphere</title>
+</head><body data-tool="converter">
+<canvas id="dome-canvas" aria-label="Трёхмерная модель конференц-зала РТУ МИРЭА"></canvas>
+<main id="ui-overlay"></main>
+<script type="module" src="./src/main.js"></script>
+</body></html>

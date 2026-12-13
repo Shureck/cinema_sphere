@@ -1,176 +1,75 @@
-import * as THREE from 'three';
-import { createDome } from './dome.js';
-import { createPerspectiveRoom } from './perspective-room.js';
-import { createRoomCapture, createCubemapToDomemaster } from './perspective-capture.js';
-import { setupPerspectiveUI } from './perspective-ui.js';
+import * as T from 'three'
+import {createPerspectiveRoom} from './perspective-room.js'
+import {createRoomCapture,createCubemapToDomemaster} from './perspective-capture.js'
+import {setupPerspectiveUI} from './perspective-ui.js'
+import {downloadCanvas} from './export.js'
+import {createPerspectiveRoom as createLegacy} from './perspectiveRoom.js'
+import {RAD} from './geometry.js'
 
-const canvas = document.getElementById('dome-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-
-/* ─── Основная сцена (купол + предпросмотр) ───────────────── */
-
-const mainScene = new THREE.Scene();
-mainScene.background = new THREE.Color(0x050508);
-
-const mainCamera = new THREE.PerspectiveCamera(
-  80, window.innerWidth / window.innerHeight, 0.1, 200,
-);
-
-const orbitTarget = new THREE.Vector3(0, 4, 0);
-let orbitYaw = 0;
-let orbitPitch = 0.4;
-let orbitRadius = 22;
-const SENSITIVITY = 0.003;
-
-function updateMainCamera() {
-  const x = orbitTarget.x + orbitRadius * Math.sin(orbitPitch) * Math.sin(orbitYaw);
-  const y = orbitTarget.y + orbitRadius * Math.cos(orbitPitch);
-  const z = orbitTarget.z + orbitRadius * Math.sin(orbitPitch) * Math.cos(orbitYaw);
-  mainCamera.position.set(x, y, z);
-  mainCamera.lookAt(orbitTarget);
-}
-
-mainScene.add(new THREE.AmbientLight(0xffffff, 0.45));
-mainScene.add(new THREE.HemisphereLight(0xa0a0b0, 0x404050, 0.6));
-
-const pointLight = new THREE.PointLight(0xffeedd, 0.9, 50);
-pointLight.position.set(0, 2.5, 0);
-mainScene.add(pointLight);
-
-const dome = createDome(mainScene);
-
-/* ─── Сцена комнаты для захвата ───────────────────────────── */
-
-const roomScene = new THREE.Scene();
-roomScene.background = new THREE.Color(0x111118);
-
-roomScene.add(new THREE.AmbientLight(0xffffff, 0.6));
-roomScene.add(new THREE.DirectionalLight(0xffffff, 0.8));
-
-const room = createPerspectiveRoom(roomScene, {
-  w: 10, d: 16, h: 6,
-  showFloor: true, showCeil: true, showBorders: true,
-  gridSize: 0.4,
-});
-
-const roomCapture = createRoomCapture(renderer, roomScene, { cubeSize: 1024 });
-const cubemapToDomemaster = createCubemapToDomemaster(renderer, { size: 2048 });
-
-/* ─── Камера захвата комнаты (управляется слайдерами) ──────── */
-
-let cameraYaw = 0;
-let cameraPitch = 0.2;
-let cameraPos = { x: 0, y: 3, z: 4 };
-let domeFov = Math.PI;
-
-function syncRoomCamera() {
-  roomCapture.setPosition(cameraPos.x, cameraPos.y, cameraPos.z);
-  roomCapture.cubeCam.rotation.order = 'YXZ';
-  roomCapture.cubeCam.rotation.set(cameraPitch, cameraYaw, 0);
-  cubemapToDomemaster.setFov(domeFov);
-}
-
-/* ─── Перетаскивание — вращение камеры в зале (орбита вокруг купола) ── */
-
-let isDragging = false;
-const prev = { x: 0, y: 0 };
-
-canvas.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  isDragging = true;
-  prev.x = e.clientX;
-  prev.y = e.clientY;
-});
-
-window.addEventListener('mousemove', (e) => {
-  if (!isDragging) return;
-  const dx = e.clientX - prev.x;
-  const dy = e.clientY - prev.y;
-  orbitYaw -= dx * SENSITIVITY;
-  orbitPitch -= dy * SENSITIVITY;
-  orbitPitch = Math.max(0.1, Math.min(Math.PI - 0.1, orbitPitch));
-  prev.x = e.clientX;
-  prev.y = e.clientY;
-  updateMainCamera();
-});
-
-window.addEventListener('mouseup', () => { isDragging = false; });
-
-canvas.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  orbitRadius = Math.max(8, Math.min(50, orbitRadius - e.deltaY * 0.02));
-  updateMainCamera();
-}, { passive: false });
-
-updateMainCamera();
-
-/* ─── Экспорт domemaster в PNG ─────────────────────────────── */
-
-function exportDomemasterPNG(size = 2048, filename = 'perspective_domemaster.png') {
-  roomCapture.update();
-  cubemapToDomemaster.renderFromCubemap(roomCapture.cubeRT.texture);
-
-  const dmRt = cubemapToDomemaster.rt;
-  const pixels = new Uint8Array(size * size * 4);
-  renderer.readRenderTargetPixels(dmRt, 0, 0, size, size, pixels);
-
-  const cv = document.createElement('canvas');
-  cv.width = size;
-  cv.height = size;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(size, size);
-
-  for (let y = 0; y < size; y++) {
-    const src = (size - 1 - y) * size * 4;
-    const dst = y * size * 4;
-    img.data.set(pixels.subarray(src, src + size * 4), dst);
+export function perspective(panel,{dome,renderer,warn,low}){
+  const scene=new T.Scene()
+  scene.background=new T.Color(0x080f20)
+  scene.add(new T.AmbientLight(0xffffff,1.4))
+  const room=createPerspectiveRoom(scene)
+  const capture=createRoomCapture(renderer,scene,{cubeSize:low?512:1024})
+  const dm=createCubemapToDomemaster(renderer,{size:low?1024:2048})
+  const state={cameraPos:{x:0,y:3,z:4},cameraPitch:11*RAD,cameraYaw:0,domeFov:Math.PI}
+  let dirty=true
+  function refresh(output=dm){
+    capture.cubeCam.rotation.order='YXZ'
+    const {x,y,z}=state.cameraPos
+    capture.setPosition(x,y,z);capture.setRotation(state.cameraPitch,state.cameraYaw,0)
+    capture.update()
+    output.setFov(state.domeFov)
+    output.setRimWidth(dm.material.uniforms.rimWidth.value)
+    const tex=output.renderFromCubemap(capture.cubeRT.texture)
+    if(output===dm)dome.setTexture(tex)
+    dirty=false
   }
-  ctx.putImageData(img, 0, 0);
-
-  cv.toBlob((blob) => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }, 'image/png');
+  async function exportDomemaster(){
+    const large=low?createCubemapToDomemaster(renderer,{size:2048}):dm
+    try{
+      refresh(large)
+      const n=large.rt.width
+      const bytes=new Uint8Array(n*n*4)
+      renderer.readRenderTargetPixels(large.rt,0,0,n,n,bytes)
+      const c=document.createElement('canvas');c.width=c.height=n
+      const ctx=c.getContext('2d'),img=ctx.createImageData(n,n)
+      for(let y=0;y<n;y++)img.data.set(bytes.subarray(y*n*4,(y+1)*n*4),(n-y-1)*n*4)
+      ctx.putImageData(img,0,0)
+      await downloadCanvas(c,'Perspective-2048.png')
+    }catch(e){warn(e.message)}finally{if(low)large.dispose()}
+  }
+  setupPerspectiveUI(panel,{room,dome,cubemapToDomemaster:dm,exportDomemaster,getCameraState:()=>state,
+    setCameraState(changes){Object.assign(state,changes);dirty=true}
+  })
+  for(const key of ['input','change'])panel.addEventListener(key,()=>dirty=true)
+  const preset=document.createElement('button')
+  preset.textContent='Каркас 12 × 8 × 6 м'
+  preset.onclick=()=>{
+    const ranges=panel.querySelectorAll('input[type=range]')
+    ;[12,8,6,0,3,0,0,11,180].forEach((value,i)=>{
+      ranges[i].value=value;ranges[i].dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    panel.querySelectorAll('input[type=checkbox]').forEach((b,i)=>{
+      b.checked=i<6;b.dispatchEvent(new Event('change',{bubbles:true}))
+    })
+  }
+  panel.querySelector('.conv-controls').appendChild(preset)
+  const legacy=document.createElement('button')
+  legacy.textContent='Экспорт каркаса 170° · PNG'
+  legacy.title='Дополнительная перспективная камера 12 × 8 × 6 м'
+  legacy.onclick=()=>{
+    const wire=createLegacy(renderer)
+    try{
+      const p=state.cameraPos
+      wire.setPosition(Math.max(-5.95,Math.min(p.x,5.95)),Math.max(.05,Math.min(p.y,5.95)),Math.max(-3.95,Math.min(p.z,3.95)))
+      wire.setRotation(state.cameraYaw,state.cameraPitch)
+      const opts=[...panel.querySelectorAll('input[type=checkbox]')].map(e=>e.checked)
+      wire.setVisible(opts[0],opts.slice(2,6).some(Boolean),opts[1])
+      wire.update();wire.exportToPNG(renderer,'Wireframe-170.png')
+    }catch(error){warn(error.message)}finally{wire.dispose()}
+  }
+  panel.querySelector('.conv-controls').append(legacy)
+  return ()=>{if(dirty)refresh()}
 }
-
-/* ─── UI ──────────────────────────────────────────────────── */
-
-setupPerspectiveUI(document.getElementById('ui-overlay'), {
-  dome,
-  room,
-  cubemapToDomemaster,
-  exportDomemaster: () => exportDomemasterPNG(),
-  getCameraState: () => ({ cameraPos, cameraYaw, cameraPitch, domeFov }),
-  setCameraState: (s) => {
-    if (s.cameraPos) cameraPos = { ...cameraPos, ...s.cameraPos };
-    if (s.cameraYaw !== undefined) cameraYaw = s.cameraYaw;
-    if (s.cameraPitch !== undefined) cameraPitch = s.cameraPitch;
-    if (s.domeFov !== undefined) domeFov = s.domeFov;
-  },
-});
-
-/* ─── Resize ──────────────────────────────────────────────── */
-
-window.addEventListener('resize', () => {
-  mainCamera.aspect = window.innerWidth / window.innerHeight;
-  mainCamera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-/* ─── Render loop ─────────────────────────────────────────── */
-
-function animate() {
-  requestAnimationFrame(animate);
-  syncRoomCamera();
-  roomCapture.update();
-  const domeMasterTex = cubemapToDomemaster.renderFromCubemap(roomCapture.cubeRT.texture);
-  dome.setTexture(domeMasterTex);
-  renderer.render(mainScene, mainCamera);
-}
-animate();

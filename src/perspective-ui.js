@@ -115,6 +115,11 @@ function createControlPanel(container, { room, cubemapToDomemaster, exportDomema
   panel.appendChild(stageToggle);
 
   const dims = room.getDimensions ? room.getDimensions() : { w: 10, d: 16, h: 6 };
+  const widthSlider = sliderGroup({
+    label:'Ширина комнаты',min:4,max:30,step:.5,value:dims.w,suffix:' м',
+    onChange(v){room.setDimensions(v,undefined,undefined)}
+  });
+  panel.appendChild(widthSlider.el);
   const depthSlider = sliderGroup({
     label: 'Глубина комнаты',
     min: 8, max: 40, step: 1, value: dims.d, suffix: ' м',
@@ -165,7 +170,7 @@ function createControlPanel(container, { room, cubemapToDomemaster, exportDomema
   panel.appendChild(pitch.el);
 
   const fov = sliderGroup({
-    label: 'Перспектива',
+    label: 'Угол захвата',
     min: 60, max: 180, step: 1, value: 180, suffix: '°',
     onChange(v) { setCameraState({ domeFov: (v * Math.PI) / 180 }); },
   });
@@ -178,7 +183,7 @@ function createControlPanel(container, { room, cubemapToDomemaster, exportDomema
     setCameraState({
       cameraPos: { x: 0, y: 3, z: 4 },
       cameraYaw: 0,
-      cameraPitch: 0.2,
+      cameraPitch: 11 * Math.PI / 180,
       domeFov: Math.PI,
     });
     posX.slider.value = 0;
@@ -203,8 +208,8 @@ function createControlPanel(container, { room, cubemapToDomemaster, exportDomema
   renderBtn.addEventListener('click', () => {
     renderBtn.disabled = true;
     renderBtn.textContent = 'Рендеринг…';
-    setTimeout(() => {
-      exportDomemaster();
+    setTimeout(async () => {
+      await exportDomemaster();
       renderBtn.disabled = false;
       renderBtn.textContent = 'Рендер domemaster';
     }, 100);
@@ -215,8 +220,8 @@ function createControlPanel(container, { room, cubemapToDomemaster, exportDomema
 }
 
 function createToggle(label, initial, onChange) {
-  const wrap = document.createElement('div');
-  wrap.className = 'conv-slider-group';
+  const wrap = document.createElement('label');
+  wrap.className = 'conv-slider-group check';
   wrap.style.marginBottom = '4px';
 
   const row = document.createElement('div');

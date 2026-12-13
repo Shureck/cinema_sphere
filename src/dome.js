@@ -1,281 +1,84 @@
-import * as THREE from 'three';
+import * as T from 'three'
+import { HALL, CAP, ORIGIN, TILT, scaleFor, CROP, RAD } from './geometry.js'
 
-// Купол: диаметр 29.4 м, высота 10 м. Передний край 1.8 м, задний 6.4 м.
-export const BASE_RADIUS = 29.4 / 2;  // 14.7 м — радиус по основанию
-export const DOME_HEIGHT = 10;
-export const CURVE_RADIUS =
-  (BASE_RADIUS * BASE_RADIUS + DOME_HEIGHT * DOME_HEIGHT) / (2 * DOME_HEIGHT);
-export const HALF_ANGLE = Math.asin(BASE_RADIUS / CURVE_RADIUS);
-
-const BACK_EDGE_Y = 1.8;
-const FRONT_EDGE_Y = 6.4;
-const BASE_CENTER_Y = (FRONT_EDGE_Y + BACK_EDGE_Y) / 2;  // 4.1 м
-// Наклон: sin(tilt) = (задний - передний) / (2 * радиус)
-export const TILT_DEG = -(180 / Math.PI) * Math.asin((BACK_EDGE_Y - FRONT_EDGE_Y) / (2 * BASE_RADIUS));
-const R_MINUS_H = CURVE_RADIUS - DOME_HEIGHT;
-export const SPRING_LINE_Y = BASE_CENTER_Y - R_MINUS_H * Math.cos((TILT_DEG * Math.PI) / 180);
-
-// Точный угол раскрытия купола
-export const DOME_PHI_MAX = Math.acos((CURVE_RADIUS - DOME_HEIGHT) / CURVE_RADIUS);
-// Domemaster 180° покрывает полусферу; наш купол покрывает только DOME_PHI_MAX
-// fitScale = 1.0 — текстура ровно вписана в купол
-export const DOME_FIT_SCALE = 1.0;
-
-const VERT = /* glsl */ `
-  varying vec3 vLocalPos;
-  void main() {
-    vLocalPos = position;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+export const projectionGLSL=`
+  uniform sampler2D source;
+  uniform bool panoramic;
+  uniform float yaw, pitch, domeFov;
+  const float PI=3.141592653589793;
+  vec4 sampleDisc(vec2 p){
+    float r=length(p);
+    if(r>1.0)return vec4(0.,0.,0.,1.);
+    if(!panoramic)return texture2D(source,0.5+p*vec2(.5,-.5));
+    float theta=r*domeFov*.5;
+    vec2 h=p/max(r,0.000001)*sin(theta);
+    vec3 d=vec3(h.x,cos(theta),-h.y);
+    float c=cos(pitch),s=sin(pitch);
+    vec3 v=vec3(d.x,c*d.y-s*d.z,s*d.y+c*d.z);
+    vec2 uv=vec2((atan(v.x,-v.z)+yaw)/(2.*PI)+.5,1.-acos(clamp(v.y,-1.,1.))/PI);
+    return texture2D(source,uv);
   }
-`;
-
-/* ─── FRAG: domemaster / fish-eye ─────────────────────────── */
-
-const FRAG = /* glsl */ `
-  #define PI 3.14159265359
-  uniform sampler2D domeTexture;
-  uniform float brightness;
-  uniform float gamma;
-  uniform float maxTheta;
-  uniform float fitScale;
-  varying vec3 vLocalPos;
-
-  void main() {
-    vec3 dir = normalize(vLocalPos);
-    float theta = acos(clamp(dir.y, -1.0, 1.0));
-    float phi   = atan(dir.x, -dir.z);
-
-    float r = theta / maxTheta;
-
-    if (r > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
+`
+export function createDome(scene, panoramic=false){
+  const init=panoramic?generateEquirectDefault():generateDefaultGrid()
+  const uniforms={
+    source:{value:init}, panoramic:{value:panoramic},domeFov:{value:Math.PI},
+    yaw:{value:0},pitch:{value:0},fitScale:{value:1},turn:{value:0},
+    offset:{value:new T.Vector2()}, grid:{value:false},cropZone:{value:false},
+    marker:{value:false},raw:{value:false},levels:{value:new T.Vector3(1,1,1)}
+  }
+  const opts={uniforms,side:T.DoubleSide,
+    vertexShader:`varying vec3 local;varying vec2 plane;
+    void main(){local=position;plane=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:projectionGLSL+`
+    varying vec3 local; varying vec2 plane;
+    uniform bool grid,marker,raw,cropZone;
+    uniform float fitScale,turn;
+    uniform vec2 offset;
+    uniform vec3 levels;
+    float line(float x){return 1.-smoothstep(.0012,.0016+fwidth(x),abs(x));}
+    void main(){
+      vec3 d=normalize(local);
+      float a=acos(clamp(d.y,-1.,1.));
+      vec2 p=vec2(-d.x,d.z)/max(length(d.xz),.000001)*a/${CAP.toFixed(9)};
+      p=raw?(plane-.5)*vec2(2.,-2.):mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*p*fitScale+offset;
+      float r=length(p);
+      if(raw&&r>1.) discard;
+      vec3 rgb=sampleDisc(p).rgb;
+      if(cropZone&&r>${CROP.toFixed(9)})rgb=mix(rgb,vec3(.99,.16,.09),.32);
+      if(grid){
+        float az=atan(p.y,p.x)*12./PI;
+        float l=max(line(fract(az+.5)-.5),line((fract(r*6.+.5)-.5)/6.));
+        rgb=mix(rgb,vec3(.67,.84,1.),.45*l);
+        rgb=mix(rgb,vec3(.1,1.,.88),max(line(r-.5),line(r-.9)));
+        rgb=mix(rgb,vec3(1.,.61,.12),line(r-${CROP.toFixed(9)}));
+      }
+      if(marker)rgb=mix(rgb,vec3(1.,.72,.13),max(line(r-.024),1.-step(.004,r)));
+      gl_FragColor=vec4(rgb,1.);
+    }`}
+  const mesh=new T.Mesh(new T.SphereGeometry(HALL.radius,192,84,0,Math.PI*2,0,CAP),new T.ShaderMaterial({...opts,side:T.BackSide}))
+  mesh.position.fromArray(ORIGIN);mesh.rotation.x=TILT;scene.add(mesh)
+  const flat=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10)
+  camera.position.z=1
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({...opts,uniforms:{...uniforms,raw:{value:true}}}))
+  flat.add(quad)
+  return {mesh,uniforms,flat,camera,
+    setTexture(tex){uniforms.source.value=tex},
+    calibrate(cfg){
+      const manual=cfg.mode==='manual'
+      uniforms.fitScale.value=scaleFor(cfg.mode,cfg.scale)
+      uniforms.turn.value=manual?cfg.turn*RAD:0
+      uniforms.offset.value.set(manual?cfg.dx:0,manual?cfg.dy:0)
+      for(const k of ['marker','grid','cropZone'])uniforms[k].value=cfg[k]
+    },
+    setYaw(v){uniforms.yaw.value=v},setPitch(v){uniforms.pitch.value=v},setFov(v){uniforms.domeFov.value=v},
+    getDefaultFov(){return Math.PI}, getFov(){return uniforms.domeFov.value},
+    drawFlat(renderer,aspect){
+      quad.scale.set(Math.min(1,1/aspect),Math.min(1,aspect),1)
+      renderer.render(flat,camera)
     }
-
-    float r_tex = r * fitScale;
-
-    if (r_tex > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
-    }
-
-    vec2 uv = vec2(
-      0.5 - r_tex * 0.5 * sin(phi),
-      0.5 + r_tex * 0.5 * cos(phi)
-    );
-
-    vec4 c = texture2D(domeTexture, uv);
-    vec3 rgb = clamp(c.rgb * brightness, 0.0, 1.0);
-    rgb = pow(rgb, vec3(1.0 / gamma));
-    gl_FragColor = vec4(rgb, c.a);
   }
-`;
-
-/* ─── EQUIRECT_FRAG: 360° панорама ────────────────────────── */
-
-const EQUIRECT_FRAG = /* glsl */ `
-  #define PI 3.14159265359
-  uniform sampler2D panorama;
-  uniform float yaw;
-  uniform float pitch;
-  uniform float domeFov;
-  uniform float maxTheta;
-  uniform float fitScale;
-  uniform float brightness;
-  uniform float gamma;
-  varying vec3 vLocalPos;
-
-  mat3 rotY(float a) {
-    float s = sin(a), c = cos(a);
-    return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
-  }
-  mat3 rotX(float a) {
-    float s = sin(a), c = cos(a);
-    return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
-  }
-
-  void main() {
-    vec3 dir = normalize(vLocalPos);
-    float theta = acos(clamp(dir.y, -1.0, 1.0));
-    float phi   = atan(dir.x, -dir.z) + PI;
-
-    float r = theta / maxTheta;
-
-    if (r > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
-    }
-
-    float r_tex = r * fitScale;
-
-    if (r_tex > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
-    }
-
-    float scaledTheta = r_tex * domeFov;
-
-    vec3 d = vec3(
-      sin(scaledTheta) * sin(phi),
-      cos(scaledTheta),
-      -sin(scaledTheta) * cos(phi)
-    );
-
-    vec3 rd = rotY(yaw) * rotX(pitch) * d;
-
-    float ePhi   = atan(rd.x, -rd.z);
-    float eTheta = acos(clamp(rd.y, -1.0, 1.0));
-    vec2 uv = vec2(ePhi / (2.0 * PI) + 0.5, 1.0 - eTheta / PI);
-
-    vec4 c = texture2D(panorama, uv);
-    vec3 rgb = clamp(c.rgb * brightness, 0.0, 1.0);
-    rgb = pow(rgb, vec3(1.0 / gamma));
-    gl_FragColor = vec4(rgb, c.a);
-  }
-`;
-
-export function createDome(scene) {
-  const geom = new THREE.SphereGeometry(
-    CURVE_RADIUS, 128, 64,
-    0, Math.PI * 2,
-    0, DOME_PHI_MAX
-  );
-
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      domeTexture: { value: generateDefaultGrid() },
-      brightness:  { value: 1.2 },
-      gamma:       { value: 1.15 },
-      maxTheta:    { value: DOME_PHI_MAX },
-      fitScale:    { value: DOME_FIT_SCALE },
-    },
-    vertexShader:   VERT,
-    fragmentShader: FRAG,
-    side: THREE.BackSide,
-  });
-
-  const mesh = new THREE.Mesh(geom, material);
-
-  const pivot = new THREE.Group();
-  pivot.position.set(0, SPRING_LINE_Y, 0);
-  pivot.rotation.x = TILT_DEG * Math.PI / 180;
-  pivot.add(mesh);
-  scene.add(pivot);
-
-  return {
-    mesh,
-    pivot,
-    setTexture(texture) {
-      material.uniforms.domeTexture.value = texture;
-    },
-    setBrightness(v) {
-      material.uniforms.brightness.value = v;
-    },
-    setGamma(v) {
-      material.uniforms.gamma.value = v;
-    },
-    setFitScale(v) {
-      material.uniforms.fitScale.value = v;
-    },
-  };
 }
-
-export function createEquirectDome(scene) {
-  const geom = new THREE.SphereGeometry(
-    CURVE_RADIUS, 128, 64,
-    0, Math.PI * 2,
-    0, DOME_PHI_MAX
-  );
-
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      panorama:   { value: generateEquirectDefault() },
-      yaw:        { value: 0.0 },
-      pitch:      { value: 0.0 },
-      domeFov:    { value: DOME_PHI_MAX },
-      maxTheta:   { value: DOME_PHI_MAX },
-      fitScale:   { value: DOME_FIT_SCALE },
-      brightness: { value: 1.0 },
-      gamma:      { value: 1.0 },
-    },
-    vertexShader:   VERT,
-    fragmentShader: EQUIRECT_FRAG,
-    side: THREE.BackSide,
-  });
-
-  const mesh = new THREE.Mesh(geom, material);
-
-  const pivot = new THREE.Group();
-  pivot.position.set(0, SPRING_LINE_Y, 0);
-  pivot.rotation.x = TILT_DEG * Math.PI / 180;
-  pivot.add(mesh);
-  scene.add(pivot);
-
-  return {
-    mesh,
-    pivot,
-    setTexture(tex)  { material.uniforms.panorama.value = tex; },
-    setYaw(v)        { material.uniforms.yaw.value = v; },
-    setPitch(v)      { material.uniforms.pitch.value = v; },
-    setFov(v)        { material.uniforms.domeFov.value = v; },
-    getYaw()         { return material.uniforms.yaw.value; },
-    getPitch()       { return material.uniforms.pitch.value; },
-    getFov()         { return material.uniforms.domeFov.value; },
-    getDefaultFov()  { return DOME_PHI_MAX; },
-    setFitScale(v)   { material.uniforms.fitScale.value = v; },
-    getFitScale()    { return material.uniforms.fitScale.value; },
-    setBrightness(v) { material.uniforms.brightness.value = v; },
-    setGamma(v)      { material.uniforms.gamma.value = v; },
-  };
-}
-
-/* ─── Генераторы текстур по умолчанию ─────────────────────── */
-
-function generateDefaultGrid() {
-  const s = 1024;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = s;
-  const ctx = cv.getContext('2d');
-  const cx = s / 2, cy = s / 2, maxR = s * 0.48;
-
-  ctx.fillStyle = '#0a0a12';
-  ctx.fillRect(0, 0, s, s);
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i <= 9; i++) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, (maxR * i) / 9, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  for (let a = 0; a < Math.PI; a += Math.PI / 12) {
-    ctx.beginPath();
-    ctx.moveTo(cx + maxR * Math.cos(a), cy + maxR * Math.sin(a));
-    ctx.lineTo(cx - maxR * Math.cos(a), cy - maxR * Math.sin(a));
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.font = `bold ${s / 28}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('FRONT', cx, cy + maxR * 0.88);
-  ctx.save();
-  ctx.translate(cx, cy - maxR * 0.88);
-  ctx.rotate(Math.PI);
-  ctx.fillText('BACK', 0, 0);
-  ctx.restore();
-  ctx.fillText('LEFT',  cx - maxR * 0.88, cy);
-  ctx.fillText('RIGHT', cx + maxR * 0.88, cy);
-
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  return new THREE.CanvasTexture(cv);
-}
-
 function generateEquirectDefault() {
   const w = 2048, h = 1024;
   const cv = document.createElement('canvas');
@@ -314,8 +117,54 @@ function generateEquirectDefault() {
   ctx.fillText('PANORAMA 360°', cx, h * 0.3);
   ctx.fillText('Загрузите панораму', cx, h * 0.7);
 
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  const tex = new T.CanvasTexture(cv);
+  tex.wrapS = T.RepeatWrapping;
+  tex.wrapT = T.ClampToEdgeWrapping;
   return tex;
+}
+
+
+function generateDefaultGrid() {
+  const s = 2048;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const ctx = cv.getContext('2d');
+  const cx = s / 2, cy = s / 2, maxR = s * 0.5;
+
+  ctx.fillStyle = '#131522';
+  ctx.fillRect(0, 0, s, s);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 2;
+  for (let i = 1; i <= 9; i++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, (maxR * i) / 9, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let a = 0; a < Math.PI; a += Math.PI / 12) {
+    ctx.beginPath();
+    ctx.moveTo(cx + maxR * Math.cos(a), cy + maxR * Math.sin(a));
+    ctx.lineTo(cx - maxR * Math.cos(a), cy - maxR * Math.sin(a));
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.font = `bold ${s / 34}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FRONT', cx, cy + maxR * 0.88);
+  ctx.save();
+  ctx.translate(cx, cy - maxR * 0.88);
+  ctx.rotate(Math.PI);
+  ctx.fillText('BACK', 0, 0);
+  ctx.restore();
+  ctx.fillText('LEFT',  cx - maxR * 0.88, cy);
+  ctx.fillText('RIGHT', cx + maxR * 0.88, cy);
+
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  return new T.CanvasTexture(cv);
 }

@@ -139,6 +139,8 @@ export function createPerspectiveRoom(renderer) {
   }
 
   function dispose() {
+    scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+    mat.dispose()
     renderTarget.dispose();
   }
 

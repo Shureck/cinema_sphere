@@ -1,189 +1,61 @@
-import * as THREE from 'three';
-import { createEquirectDome, DOME_FIT_SCALE } from './dome.js';
-import { createRoom } from './room.js';
-import { setupCamera } from './camera.js';
-import { setupConverterUI } from './converter-ui.js';
+import * as T from 'three'
+import { projectionGLSL } from './dome.js'
+import { setupConverterUI } from './converter-ui.js'
+import { downloadCanvas } from './export.js'
 
-const canvas   = document.getElementById('dome-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-
-const scene  = new THREE.Scene();
-scene.background = new THREE.Color(0x050508);
-
-const camera = new THREE.PerspectiveCamera(
-  75, window.innerWidth / window.innerHeight, 0.1, 200,
-);
-
-scene.add(new THREE.AmbientLight(0xffffff, 0.45));
-scene.add(new THREE.HemisphereLight(0xa0a0b0, 0x404050, 0.6));
-
-const pointLight = new THREE.PointLight(0xffeedd, 0.9, 50);
-pointLight.position.set(0, 2.5, 0);
-scene.add(pointLight);
-
-const dome       = createEquirectDome(scene);
-const room       = createRoom(scene);
-const cameraCtrl = setupCamera(camera, canvas, room.seats);
-
-let panoramaTexture = null;
-
-function loadPanorama(file) {
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    if (panoramaTexture) panoramaTexture.dispose();
-    panoramaTexture = new THREE.Texture(img);
-    panoramaTexture.needsUpdate = true;
-    panoramaTexture.wrapS = THREE.RepeatWrapping;
-    panoramaTexture.wrapT = THREE.ClampToEdgeWrapping;
-    panoramaTexture.minFilter = THREE.LinearFilter;
-    panoramaTexture.magFilter = THREE.LinearFilter;
-    dome.setTexture(panoramaTexture);
-    URL.revokeObjectURL(url);
-  };
-  img.src = url;
-}
-
-/* ─── Domemaster render & export ─────────────────────────── */
-
-const RENDER_VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const RENDER_FRAG = /* glsl */ `
-  #define PI 3.14159265359
-  uniform sampler2D panorama;
-  uniform float yaw;
-  uniform float pitch;
-  uniform float domeFov;
-  uniform float fitScale;
-  varying vec2 vUv;
-
-  mat3 rotY(float a) {
-    float s = sin(a), c = cos(a);
-    return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
-  }
-  mat3 rotX(float a) {
-    float s = sin(a), c = cos(a);
-    return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
-  }
-
-  void main() {
-    vec2 pos = (1.0 - vUv) * 2.0 - 1.0;
-    float r = length(pos);
-
-    if (r > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
+export function converter(panel,{dome,renderer,warn,loaded}){
+  let serial=0,texture=null
+  function loadPanorama(file){
+    const id=++serial,url=URL.createObjectURL(file)
+    const img=new Image()
+    img.onload=()=>{
+      URL.revokeObjectURL(url)
+      if(id!==serial)return
+      if(img.width>renderer.capabilities.maxTextureSize)warn('Панорама уменьшена до предела GPU')
+      texture?.dispose()
+      texture=new T.Texture(img);texture.wrapS=T.RepeatWrapping
+      texture.needsUpdate=true
+      dome.setTexture(texture);loaded(file.name,img.width,img.height)
     }
-
-    float r_tex = r * fitScale;
-
-    if (r_tex > 1.0) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
-    }
-
-    float theta = r_tex * domeFov;
-    float phi   = atan(pos.x, -pos.y) + PI;
-
-    vec3 d = vec3(
-      sin(theta) * sin(phi),
-      cos(theta),
-      -sin(theta) * cos(phi)
-    );
-
-    vec3 rd = rotY(yaw) * rotX(pitch) * d;
-
-    float ePhi   = atan(rd.x, -rd.z);
-    float eTheta = acos(clamp(rd.y, -1.0, 1.0));
-    vec2 uv = vec2(ePhi / (2.0 * PI) + 0.5, 1.0 - eTheta / PI);
-
-    gl_FragColor = texture2D(panorama, uv);
+    img.onerror=()=>{URL.revokeObjectURL(url);warn('Не удалось прочитать панораму')}
+    img.src=url
   }
-`;
-
-function renderDomemaster(size) {
-  if (!panoramaTexture) return;
-
-  const rt = new THREE.WebGLRenderTarget(size, size);
-  const exportCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const exportScene  = new THREE.Scene();
-
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      panorama: { value: panoramaTexture },
-      yaw:      { value: dome.getYaw() },
-      pitch:    { value: dome.getPitch() },
-      domeFov:  { value: dome.getFov() },
-      fitScale: { value: dome.getFitScale?.() ?? DOME_FIT_SCALE },
-    },
-    vertexShader:   RENDER_VERT,
-    fragmentShader: RENDER_FRAG,
-  });
-
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-  exportScene.add(quad);
-
-  renderer.setRenderTarget(rt);
-  renderer.render(exportScene, exportCamera);
-  renderer.setRenderTarget(null);
-
-  const pixels = new Uint8Array(size * size * 4);
-  renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
-
-  const cv  = document.createElement('canvas');
-  cv.width  = size;
-  cv.height = size;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(size, size);
-
-  for (let y = 0; y < size; y++) {
-    const src = (size - 1 - y) * size * 4;
-    const dst = y * size * 4;
-    img.data.set(pixels.subarray(src, src + size * 4), dst);
+  async function renderDomemaster(size){
+    if(!texture){warn('Сначала загрузите панораму 360°');return}
+    const scene=new T.Scene()
+    const cam=new T.OrthographicCamera(-1,1,1,-1,.1,2);cam.position.z=1
+    // Tiles avoid an 8192² colour + depth attachment on phones.
+    const tile=1024, rt=new T.WebGLRenderTarget(tile,tile,{depthBuffer:false})
+    const start=new T.Vector2()
+    const mat=new T.ShaderMaterial({
+      uniforms:{...dome.uniforms,start:{value:start},factor:{value:tile/size}},
+      vertexShader:`varying vec2 plane;void main(){plane=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+      fragmentShader:projectionGLSL+`uniform vec2 start; uniform float factor;
+        varying vec2 plane;
+        void main(){vec2 p=start+vec2(plane.x,1.-plane.y)*factor;
+        gl_FragColor=sampleDisc(p*2.-1.);}`
+    })
+    const plane=new T.PlaneGeometry(2,2)
+    scene.add(new T.Mesh(plane,mat))
+    try{
+      const c=document.createElement('canvas');c.width=c.height=size
+      const ctx=c.getContext('2d')
+      if(!ctx)throw Error('Недостаточно памяти. Уменьшите разрешение.')
+      const pixels=new Uint8Array(tile*tile*4),image=ctx.createImageData(tile,tile)
+      for(let y=0;y<size;y+=tile){
+        for(let x=0;x<size;x+=tile){
+          start.set(x/size,y/size)
+          renderer.setRenderTarget(rt);renderer.render(scene,cam)
+          renderer.readRenderTargetPixels(rt,0,0,tile,tile,pixels)
+          renderer.setRenderTarget(null)
+          for(let row=0;row<tile;row++) image.data.set(pixels.subarray(row*tile*4,(row+1)*tile*4),(tile-row-1)*tile*4)
+          ctx.putImageData(image,x,y)
+        }
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+      }
+      await downloadCanvas(c,'Domemaster-'+size+'.png')
+    }catch(e){warn(e.message)}finally{renderer.setRenderTarget(null);plane.dispose();rt.dispose();mat.dispose()}
   }
-  ctx.putImageData(img, 0, 0);
-
-  cv.toBlob((blob) => {
-    const a   = document.createElement('a');
-    a.href     = URL.createObjectURL(blob);
-    a.download = 'domemaster.png';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }, 'image/png');
-
-  rt.dispose();
-  material.dispose();
-  quad.geometry.dispose();
+  setupConverterUI(panel,{dome,loadPanorama,renderDomemaster})
+  return loadPanorama
 }
-
-/* ─── UI ─────────────────────────────────────────────────── */
-
-const ui = setupConverterUI(document.getElementById('ui-overlay'), {
-  dome,
-  cameraCtrl,
-  loadPanorama,
-  renderDomemaster,
-});
-
-/* ─── Resize & loop ──────────────────────────────────────── */
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-(function animate() {
-  requestAnimationFrame(animate);
-  cameraCtrl.update();
-  renderer.render(scene, camera);
-})();

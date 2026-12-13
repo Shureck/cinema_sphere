@@ -2,7 +2,7 @@ export function setupConverterUI(container, { dome, cameraCtrl, loadPanorama, re
   createTopBar(container, loadPanorama);
   createControlPanel(container, dome);
   createRenderPanel(container, renderDomemaster);
-  initDragDrop(loadPanorama);
+
   createHelpText(container);
 
   return {};
@@ -110,8 +110,8 @@ function createRenderPanel(container, renderDomemaster) {
   renderBtn.addEventListener('click', () => {
     renderBtn.disabled = true;
     renderBtn.textContent = 'Рендеринг…';
-    setTimeout(() => {
-      renderDomemaster(selectedSize);
+    setTimeout(async () => {
+      await renderDomemaster(selectedSize);
       renderBtn.disabled = false;
       renderBtn.textContent = 'Рендер';
     }, 50);
@@ -123,32 +123,6 @@ function createRenderPanel(container, renderDomemaster) {
 
 /* ─── Drag & Drop ──────────────────────────────────────── */
 
-function initDragDrop(loadPanorama) {
-  const overlay = el('div', 'drag-overlay hidden');
-  overlay.textContent = 'Перетащите панораму 360° сюда';
-  document.getElementById('ui-overlay').appendChild(overlay);
-
-  let counter = 0;
-
-  document.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    counter++;
-    if (counter === 1) overlay.classList.remove('hidden');
-  });
-  document.addEventListener('dragover', (e) => e.preventDefault());
-  document.addEventListener('dragleave', (e) => {
-    e.preventDefault();
-    counter--;
-    if (counter <= 0) { counter = 0; overlay.classList.add('hidden'); }
-  });
-  document.addEventListener('drop', (e) => {
-    e.preventDefault();
-    counter = 0;
-    overlay.classList.add('hidden');
-    const file = e.dataTransfer?.files[0];
-    if (file && file.type.startsWith('image/')) loadPanorama(file);
-  });
-}
 
 /* ─── Help Text ──────────────────────────────────────────── */
 

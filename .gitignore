@@ -7,3 +7,9 @@ public/Test.mp4
 .DS_Store
 Thumbs.db
 .cache
+
+
+.env.*
+!.env.example
+qa/
+release/

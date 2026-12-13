@@ -108,6 +108,7 @@ export function createCubemapToDomemaster(renderer, { size = 2048 } = {}) {
 
   return {
     rt,
+    dispose(){rt.dispose(); mat.dispose(); quad.geometry.dispose()},
     material: mat,
     renderFromCubemap(cubeTexture) {
       mat.uniforms.envMap.value = cubeTexture;
